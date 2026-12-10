@@ -665,3 +665,6 @@ body.lightbox-open { overflow: hidden; }
 
 /* Projets Pro : le lecteur Drive est mis en page plus grand puis réduit, pour ne pas être rogné dans les petites tuiles */
 .pro-video-grid .v-frame { width: 160%; height: 160%; transform: scale(.625); transform-origin: 0 0; }
+/* Projets Scolaires : lien vers le documentaire, placé sous le titre (hors de la zone floutée) */
+.school-link { margin-bottom: 2.5rem; }
+.school-link p { max-width: 32rem; font-size: .9rem; color: var(--muted); font-weight: 300; line-height: 1.6; margin-bottom: .5rem; }
