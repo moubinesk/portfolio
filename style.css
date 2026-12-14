@@ -302,25 +302,6 @@ html.light .bg-bone .see-more a:hover { background: var(--bone); color: var(--no
 .pro-context { max-width: 42rem; margin: 2.5rem 0 3.5rem; font-size: 1rem; color: var(--muted); font-weight: 300; line-height: 1.7; }
 .pro-video-grid { margin-bottom: 4rem; }
 
-/* ---------- SCHOOL SECTION: WORK IN PROGRESS BLUR ---------- */
-.school-wip { position: relative; }
-.school-blur { filter: blur(10px); pointer-events: none; user-select: none; }
-.school-wip-overlay {
-  position: absolute; inset: 0; z-index: 5;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  text-align: center; gap: .85rem; padding: 2rem;
-  background: rgba(0,0,0,.45);
-}
-html.light .school-wip-overlay { background: rgba(255,255,255,.6); }
-.school-wip-title {
-  font-size: 11px;
-  text-transform: uppercase; letter-spacing: .3em;
-  color: inherit;
-}
-.school-wip-overlay p {
-  max-width: 26rem; font-size: .9rem; color: var(--muted); font-weight: 300; line-height: 1.6;
-}
-
 /* VIDEO GALLERY (asymmetric mosaic) */
 .video-grid { display: grid; grid-template-columns: 1fr; gap: 1rem; }
 @media (min-width: 768px) { .video-grid { grid-template-columns: repeat(6, 1fr); gap: 1.5rem; } }
@@ -668,3 +649,18 @@ body.lightbox-open { overflow: hidden; }
 /* Projets Scolaires : lien vers le documentaire, placé sous le titre (hors de la zone floutée) */
 .school-link { margin-bottom: 2.5rem; }
 .school-link p { max-width: 32rem; font-size: .9rem; color: var(--muted); font-weight: 300; line-height: 1.6; margin-bottom: .5rem; }
+/* Lightbox : PDF (lecteur intégré) */
+.lightbox-media.is-pdf { aspect-ratio: auto; height: min(82vh, 880px); background: var(--bg); border: 1px solid var(--border-15); }
+.pdf-viewer { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.pdf-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 16px; background: #1c1c1c; overscroll-behavior: contain; }
+.pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 12px; width: max-content; min-width: 100%; }
+.pdf-page { background: #fff; box-shadow: 0 2px 18px rgba(0,0,0,.45); flex: none; }
+.pdf-page canvas { display: block; width: 100%; height: 100%; }
+.pdf-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; text-transform: uppercase; letter-spacing: .3em; color: rgba(255,255,255,.5); }
+.pdf-bar { flex: none; display: flex; align-items: center; justify-content: center; gap: .6rem; padding: .6rem 1rem; border-top: 1px solid var(--border-15); background: var(--bg); color: var(--fg); }
+.pdf-btn { width: 2rem; height: 2rem; border-radius: 9999px; border: 1px solid var(--border-15); background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center; font-size: 1rem; line-height: 1; cursor: pointer; transition: border-color .2s, color .2s; }
+.pdf-btn:hover { border-color: var(--action); color: var(--action); }
+.pdf-count { font-size: 11px; letter-spacing: .15em; min-width: 3.2rem; text-align: center; color: var(--muted); }
+.pdf-sep { width: 1px; height: 1.2rem; background: var(--border-15); margin: 0 .4rem; }
+.pdf-thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }
+@media (max-width: 900px) { .lightbox-media.is-pdf { height: 72vh; } }

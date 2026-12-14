@@ -99,6 +99,173 @@ if (y) y.textContent = new Date().getFullYear();
 applyTheme();
 applyLang();
 
+// ---------- PDF (lecteur intégré, basé sur PDF.js) ----------
+const PDFJS_VER = "3.11.174";
+let pdfjsPromise = null;
+function loadPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (pdfjsPromise) return pdfjsPromise;
+  pdfjsPromise = new Promise((resolve, reject) => {
+    const sc = document.createElement("script");
+    sc.src = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VER}/pdf.min.js`;
+    sc.onload = () => {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VER}/pdf.worker.min.js`;
+      resolve(window.pdfjsLib);
+    };
+    sc.onerror = () => { pdfjsPromise = null; reject(new Error("PDF.js indisponible")); };
+    document.head.appendChild(sc);
+  });
+  return pdfjsPromise;
+}
+
+// Aperçu (page 1) dans les tuiles : <div class="img-wrap" data-pdf-thumb="chemin.pdf">
+document.querySelectorAll("[data-pdf-thumb]").forEach(async (wrap) => {
+  try {
+    const lib = await loadPdfJs();
+    const doc = await lib.getDocument(encodeURI(wrap.dataset.pdfThumb)).promise;
+    const page = await doc.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: Math.min(2, 800 / base.width) });
+    const canvas = document.createElement("canvas");
+    canvas.className = "pdf-thumb";
+    canvas.width = vp.width;
+    canvas.height = vp.height;
+    await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+    wrap.insertBefore(canvas, wrap.firstChild);
+    doc.destroy();
+  } catch (err) {
+    console.warn("Aperçu PDF impossible :", wrap.dataset.pdfThumb, err);
+  }
+});
+
+// Lecteur dans le pop-up
+let pdfToken = 0;
+let activePdf = null;
+function openPdf(container, src) {
+  const token = ++pdfToken;
+  const url = encodeURI(src);
+  if (activePdf) { try { activePdf.destroy(); } catch (e) {} activePdf = null; }
+  const fr = lang !== "en";
+  container.innerHTML = `
+    <div class="pdf-viewer">
+      <div class="pdf-scroll"><div class="pdf-pages"></div><p class="pdf-status">${fr ? "Chargement du document…" : "Loading document…"}</p></div>
+      <div class="pdf-bar">
+        <button type="button" class="pdf-btn" data-pdf="prev" aria-label="${fr ? "Page précédente" : "Previous page"}">‹</button>
+        <span class="pdf-count"><span data-pdf-cur>1</span> / <span data-pdf-total>–</span></span>
+        <button type="button" class="pdf-btn" data-pdf="next" aria-label="${fr ? "Page suivante" : "Next page"}">›</button>
+        <span class="pdf-sep"></span>
+        <button type="button" class="pdf-btn" data-pdf="out" aria-label="Zoom −">−</button>
+        <span class="pdf-count" data-pdf-zoom>100%</span>
+        <button type="button" class="pdf-btn" data-pdf="in" aria-label="Zoom +">+</button>
+        <span class="pdf-sep"></span>
+        <a class="pdf-btn" href="${url}" target="_blank" rel="noreferrer" aria-label="${fr ? "Ouvrir dans un nouvel onglet" : "Open in a new tab"}">↗</a>
+      </div>
+    </div>`;
+  const scroll = container.querySelector(".pdf-scroll");
+  const pagesEl = container.querySelector(".pdf-pages");
+  const status = container.querySelector(".pdf-status");
+  const curEl = container.querySelector("[data-pdf-cur]");
+  const totalEl = container.querySelector("[data-pdf-total]");
+  const zoomEl = container.querySelector("[data-pdf-zoom]");
+  let doc = null, sizes = [], wraps = [], zoom = 1, gen = 0, current = 0;
+
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((en) => { if (en.isIntersecting) renderPage(en.target); });
+  }, { root: scroll, rootMargin: "700px 0px" });
+
+  async function renderPage(w) {
+    if (token !== pdfToken || w.dataset.done === "1") return;
+    w.dataset.done = "1";
+    const myGen = gen;
+    const page = await doc.getPage(+w.dataset.i + 1);
+    const cssW = parseFloat(w.style.width);
+    const base = page.getViewport({ scale: 1 });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vp = page.getViewport({ scale: (cssW / base.width) * dpr });
+    const canvas = document.createElement("canvas");
+    canvas.width = vp.width;
+    canvas.height = vp.height;
+    await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+    if (token !== pdfToken || myGen !== gen) return;
+    w.innerHTML = "";
+    w.appendChild(canvas);
+  }
+
+  function layout() {
+    gen++;
+    const avail = Math.max(240, scroll.clientWidth - 32);
+    wraps.forEach((w, i) => {
+      const { w: pw, h: ph } = sizes[i];
+      const baseW = ph > pw ? Math.min(avail, 640) : avail; // pages portrait : largeur plafonnée
+      const cssW = baseW * zoom;
+      w.style.width = cssW + "px";
+      w.style.height = (cssW * ph) / pw + "px";
+      w.dataset.done = "";
+      w.innerHTML = "";
+      io.unobserve(w);
+      io.observe(w);
+    });
+    zoomEl.textContent = Math.round(zoom * 100) + "%";
+  }
+
+  function goTo(i) {
+    i = Math.max(0, Math.min(wraps.length - 1, i));
+    scroll.scrollTo({ top: wraps[i].offsetTop - 12, behavior: "smooth" });
+  }
+
+  scroll.addEventListener("scroll", () => {
+    const mid = scroll.scrollTop + scroll.clientHeight * 0.35;
+    let idx = 0;
+    wraps.forEach((w, i) => { if (w.offsetTop <= mid) idx = i; });
+    current = idx;
+    curEl.textContent = idx + 1;
+  });
+
+  container.querySelector(".pdf-bar").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-pdf]");
+    if (!b) return;
+    const act = b.dataset.pdf;
+    if (act === "prev") goTo(current - 1);
+    if (act === "next") goTo(current + 1);
+    if (act === "in" || act === "out") {
+      const keep = current;
+      zoom = Math.max(0.5, Math.min(3, zoom + (act === "in" ? 0.25 : -0.25)));
+      layout();
+      scroll.scrollTop = wraps[keep].offsetTop - 12;
+    }
+  });
+
+  loadPdfJs()
+    .then((lib) => lib.getDocument(url).promise)
+    .then(async (d) => {
+      if (token !== pdfToken) { d.destroy(); return; }
+      doc = d;
+      activePdf = d;
+      sizes = await Promise.all(
+        Array.from({ length: d.numPages }, async (_, i) => {
+          const v = (await d.getPage(i + 1)).getViewport({ scale: 1 });
+          return { w: v.width, h: v.height };
+        })
+      );
+      if (token !== pdfToken) return;
+      totalEl.textContent = d.numPages;
+      sizes.forEach((_, i) => {
+        const w = document.createElement("div");
+        w.className = "pdf-page";
+        w.dataset.i = i;
+        pagesEl.appendChild(w);
+        wraps.push(w);
+      });
+      status.remove();
+      layout();
+    })
+    .catch((err) => {
+      console.warn("Lecteur PDF indisponible, affichage de secours :", err);
+      if (token !== pdfToken) return;
+      container.innerHTML = `<iframe src="${url}"></iframe>`;
+    });
+}
+
 // ---------- Project Lightbox ----------
 const lightbox = document.getElementById("lightbox");
 if (lightbox) {
@@ -135,7 +302,10 @@ function openLightbox(card) {
       if (d.type === "video") {
         lbMedia.innerHTML = `<iframe src="${d.src}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
         lbMedia.classList.remove("is-pending");
-      } else if (d.type === "pending") {
+      } else if (d.type === "pdf" && d.src) {
+        lbMedia.classList.remove("is-pending");
+        openPdf(lbMedia, d.src);
+      } else if (d.type === "pending" || d.type === "pdf") {
         lbMedia.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 12h6M12 9v6"/></svg><span data-fr="Média à venir" data-en="Media coming soon">Média à venir</span>`;
         lbMedia.classList.add("is-pending");
       } else {
@@ -145,6 +315,7 @@ function openLightbox(card) {
       lbMedia.classList.toggle("is-portrait", d.aspect === "portrait");
     }
 
+    lbMedia.classList.toggle("is-pdf", d.type === "pdf");
     lbMedia.classList.toggle("is-contain", d.fit === "contain");
     lbMedia.classList.toggle("is-light", d.bg === "light");
 
@@ -155,6 +326,7 @@ function openLightbox(card) {
   }
 
   function closeLightbox() {
+    pdfToken++;
     lightbox.classList.remove("is-open");
     lightbox.setAttribute("aria-hidden", "true");
     document.body.classList.remove("lightbox-open");
