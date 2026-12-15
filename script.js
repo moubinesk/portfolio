@@ -118,33 +118,51 @@ function loadPdfJs() {
   return pdfjsPromise;
 }
 
-// Aperçu (page 1) dans les tuiles : <div class="img-wrap" data-pdf-thumb="chemin.pdf">
-document.querySelectorAll("[data-pdf-thumb]").forEach(async (wrap) => {
+// Chemin normalisé (les "\\" de Windows deviennent des "/") et document partagé : un PDF n'est téléchargé qu'une fois
+const pdfUrl = (p) => encodeURI(p.replace(/\\/g, "/"));
+const pdfDocs = new Map();
+function getPdfDoc(url) {
+  if (!pdfDocs.has(url)) {
+    const p = loadPdfJs().then((lib) => lib.getDocument(url).promise);
+    p.catch(() => pdfDocs.delete(url));
+    pdfDocs.set(url, p);
+  }
+  return pdfDocs.get(url);
+}
+
+// Aperçu (page 1) dans les tuiles : <div class="img-wrap" data-pdf-thumb="chemin.pdf">, chargé quand la tuile approche de l'écran
+async function renderPdfThumb(wrap) {
   try {
-    const lib = await loadPdfJs();
-    const doc = await lib.getDocument(encodeURI(wrap.dataset.pdfThumb)).promise;
+    const doc = await getPdfDoc(pdfUrl(wrap.dataset.pdfThumb));
     const page = await doc.getPage(1);
     const base = page.getViewport({ scale: 1 });
-    const vp = page.getViewport({ scale: Math.min(2, 800 / base.width) });
+    const vp = page.getViewport({ scale: Math.min(2, 600 / base.width) });
     const canvas = document.createElement("canvas");
     canvas.className = "pdf-thumb";
     canvas.width = vp.width;
     canvas.height = vp.height;
     await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
     wrap.insertBefore(canvas, wrap.firstChild);
-    doc.destroy();
+    wrap.classList.add("has-pdf-thumb");
   } catch (err) {
+    wrap.classList.add("pdf-thumb-failed");
     console.warn("Aperçu PDF impossible :", wrap.dataset.pdfThumb, err);
   }
-});
+}
+const thumbIO = new IntersectionObserver((entries) => {
+  entries.forEach((en) => {
+    if (!en.isIntersecting) return;
+    thumbIO.unobserve(en.target);
+    renderPdfThumb(en.target);
+  });
+}, { rootMargin: "400px 0px" });
+document.querySelectorAll("[data-pdf-thumb]").forEach((w) => thumbIO.observe(w));
 
 // Lecteur dans le pop-up
 let pdfToken = 0;
-let activePdf = null;
 function openPdf(container, src) {
   const token = ++pdfToken;
-  const url = encodeURI(src);
-  if (activePdf) { try { activePdf.destroy(); } catch (e) {} activePdf = null; }
+  const url = pdfUrl(src);
   const fr = lang !== "en";
   container.innerHTML = `
     <div class="pdf-viewer">
@@ -235,12 +253,10 @@ function openPdf(container, src) {
     }
   });
 
-  loadPdfJs()
-    .then((lib) => lib.getDocument(url).promise)
+  getPdfDoc(url)
     .then(async (d) => {
-      if (token !== pdfToken) { d.destroy(); return; }
+      if (token !== pdfToken) return;
       doc = d;
-      activePdf = d;
       sizes = await Promise.all(
         Array.from({ length: d.numPages }, async (_, i) => {
           const v = (await d.getPage(i + 1)).getViewport({ scale: 1 });
